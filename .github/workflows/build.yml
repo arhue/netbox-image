@@ -1,0 +1,124 @@
+name: build
+
+# Builds ghcr.io/arhue/netbox:<VERSION> (e.g. v4.7.6-1 = NetBox v4.7.6, image revision 1).
+# To release: change plugin_requirements.txt / the NetBox version, bump VERSION, push to main.
+# An existing tag is never overwritten unless the manual run's "force" box is ticked.
+on:
+  push:
+    branches: [main]
+    paths: [Dockerfile, VERSION, plugin_requirements.txt, configuration/**, .github/workflows/build.yml]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and overwrite the tag in VERSION
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/netbox
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read VERSION
+        id: v
+        run: |
+          set -euo pipefail
+          tag=$(tr -d '[:space:]' < VERSION)
+          [[ "$tag" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]] || { echo "::error::VERSION must look like v4.7.6-1"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "netbox=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "Building $IMAGE:$tag on netboxcommunity/netbox:${BASH_REMATCH[1]}"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Refuse to overwrite an existing tag
+        if: github.event_name != 'pull_request' && inputs.force != true
+        run: |
+          if docker manifest inspect "$IMAGE:${{ steps.v.outputs.tag }}" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:${{ steps.v.outputs.tag }} already exists. Bump VERSION, or run manually with force."
+            exit 1
+          fi
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: test:netbox
+          build-args: NETBOX_VERSION=${{ steps.v.outputs.netbox }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Start NetBox with every plugin enabled against a real Postgres and Valkey: migrations must
+      # apply, every plugin must be loaded, and the login page must answer.
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker network create nb
+          docker run -d --name db --network nb -e POSTGRES_DB=netbox -e POSTGRES_USER=netbox \
+            -e POSTGRES_PASSWORD=ci postgres:17-alpine
+          docker run -d --name redis --network nb valkey/valkey:8-alpine
+          docker run -d --name netbox --network nb -p 8080:8080 \
+            -e DB_HOST=db -e DB_NAME=netbox -e DB_USER=netbox -e DB_PASSWORD=ci \
+            -e REDIS_HOST=redis -e REDIS_CACHE_HOST=redis -e REDIS_PASSWORD= -e REDIS_CACHE_PASSWORD= \
+            -e SECRET_KEY=ci-only-ci-only-ci-only-ci-only-ci-only-ci-only-ci-only \
+            -e SKIP_SUPERUSER=true test:netbox
+          ok=false
+          for _ in $(seq 90); do
+            if curl -fs -o /dev/null http://localhost:8080/login/; then ok=true; break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' netbox)" != true ]; then break; fi
+            sleep 5
+          done
+          docker logs netbox 2>&1 | tail -40
+          [ "$ok" = true ] || { echo "::error::NetBox didn't come up"; exit 1; }
+          docker exec netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell -c '
+          from django.apps import apps
+          from django.conf import settings
+          import sys
+          missing = [p for p in settings.PLUGINS if not apps.is_installed(p)]
+          for p in settings.PLUGINS:
+              c = apps.get_app_config(p.rsplit(".", 1)[-1]) if apps.is_installed(p) else None
+              print(p, getattr(c, "version", "?") if c else "NOT LOADED")
+          sys.exit(1 if missing else 0)
+          '
+          unapplied=$(docker exec netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py showmigrations --plan | grep -c '^\[ \]' || true)
+          echo "unapplied migrations: $unapplied"
+          [ "$unapplied" = 0 ]
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.v.outputs.tag }}
+          build-args: NETBOX_VERSION=${{ steps.v.outputs.netbox }}
+          cache-from: type=gha
+
+      - name: Summary
+        if: github.event_name != 'pull_request'
+        run: echo "Published $IMAGE:${{ steps.v.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
