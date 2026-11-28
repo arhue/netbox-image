@@ -87,7 +87,7 @@ jobs:
             -e SECRET_KEY=ci-only-ci-only-ci-only-ci-only-ci-only-ci-only-ci-only \
             -e SKIP_SUPERUSER=true test:netbox
           ok=false
-          for _ in $(seq 90); do
+          for _ in $(seq 180); do  # first start runs every migration: up to 15 min
             if curl -fs -o /dev/null http://localhost:8080/login/; then ok=true; break; fi
             if [ "$(docker inspect -f '{{.State.Running}}' netbox)" != true ]; then break; fi
             sleep 5
