@@ -15,4 +15,4 @@ RUN SECRET_KEY="build-only-not-a-secret-build-only-not-a-secret-xx" \
     /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py collectstatic --no-input
 
 LABEL org.opencontainers.image.source="https://github.com/arhue/netbox-image" \
-      org.opencontainers.image.description="NetBox with netbox-proxbox, netbox-pbs, netbox-bgp, netbox-kea and netbox-plugin-prometheus-sd"
+      org.opencontainers.image.description="NetBox with netbox-proxbox, netbox-bgp, netbox-kea and netbox-plugin-prometheus-sd"

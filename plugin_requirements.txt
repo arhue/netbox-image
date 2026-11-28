@@ -3,8 +3,7 @@
 # netbox-proxbox and the proxbox-api backend (a separate container in the stack) are a matched
 # pair: always upgrade both to the same version together (netbox-proxbox README compat notes).
 netbox-proxbox==0.0.33
-# Needs netbox-proxbox >=0.0.18,<0.1.0. Only certified on NetBox 4.6 so far; CI proves it loads on 4.7.
-netbox-pbs==0.0.1.post1
+# netbox-pbs: left out until a release supports NetBox 4.7 (0.0.1.post1 caps at 4.6.99).
 # Each netbox-bgp release targets exactly one NetBox minor (0.20.x = NetBox 4.7.x).
 netbox-bgp==0.20.2
 # Supports NetBox 4.4 to 4.7.

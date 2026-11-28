@@ -1,11 +1,12 @@
 # netbox-image
 
-NetBox ([netbox-docker](https://github.com/netbox-community/netbox-docker)) with plugins baked in, published as `ghcr.io/arhue/netbox:<VERSION>`. It's deployed on docker-1 by `ansible/docker/docker-1/netbox` in `arhue/vultr-infra`.
+NetBox ([netbox-docker](https://github.com/netbox-community/netbox-docker)) with plugins baked in, published as `ghcr.io/arhue/netbox:<VERSION>`.
+
+`netbox-pbs` is not included yet: its latest release (0.0.1.post1) only loads on NetBox 4.6. It's deployed on docker-1 by `ansible/docker/docker-1/netbox` in `arhue/vultr-infra`.
 
 | Plugin | Why |
 |---|---|
 | `netbox-proxbox` | Syncs the Proxmox cluster (nodes, VMs, LXCs, disks, IPs, backups) through the `proxbox-api` backend container |
-| `netbox-pbs` | Reflects Proxmox Backup Server datastores, snapshots and jobs (through `proxbox-api`) |
 | `netbox-bgp` | Records the iBGP sessions |
 | `netbox-kea` | Shows live Kea leases and reservations from OPNsense |
 | `netbox-plugin-prometheus-sd` | Prometheus `http_sd` targets from NetBox |
